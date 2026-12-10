@@ -1,12 +1,16 @@
 # Ghost Current
 
+**[Launch the live scanner demo](https://ghost-current.prithvi005040.workers.dev/)** · [One-minute judging walkthrough](SUBMISSION.md)
+
+Runs in your browser without an account.
+
 **Can a magnetic scan reveal that current has changed paths inside a battery?** Ghost Current explores that question with a two-path cell model. Slide a virtual sensor across the cell, compare its field with a reference scan, and look for the signature of redistributed current.
 
 ![Simulated transverse magnetic scan showing the reference, diverted current, and their difference](scan.svg)
 
 ## Try the blind scan in 60 seconds
 
-Choose **Code → Download ZIP**, extract it, and double-click **index.html**. The entire scan bench runs offline in your browser. No installation or account is needed once you have the file.
+For an offline copy, choose **Code → Download ZIP**, extract it, and double-click **index.html**. The entire scan bench runs offline in your browser. No installation or account is needed once you have the file.
 
 1. Start on **Blind sample**. The dots are 61 noisy synthetic field differences, measured across two known candidate current paths. The line is the best fit to the dots.
 2. Read the estimated fraction of current diverted, then choose **Reveal answer**. Use **New scan** for another hidden fraction and noise realization.
