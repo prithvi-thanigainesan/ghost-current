@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ghost Current · Scan bench</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eff1ec;color:#172e2b;font:16px/1.55 system-ui,sans-serif}main{max-width:1080px;margin:auto;padding:36px 5vw}header{border-bottom:2px solid #173531;margin-bottom:25px}h1{font:clamp(44px,8vw,78px)/1 Georgia,serif;letter-spacing:-.055em;margin:.3em 0}h2{font:30px/1.2 Georgia,serif;margin:0 0 12px}p{max-width:72ch}section,aside{padding:22px;border-radius:12px;background:#fff;margin:15px 0}article{display:grid;grid-template-columns:minmax(0,2fr) minmax(235px,1fr);gap:16px}article section{background:#102d2a;color:#edf6ee}svg{width:100%;height:auto}label{display:block;font-weight:650;margin:10px 0 2px}select,button,input{font:inherit}select,button{border:1px solid #628880;border-radius:6px;padding:8px 12px;background:white;color:#153832}button{cursor:pointer;margin:5px 4px 5px 0}button.primary{background:#155449;color:white}button:disabled{opacity:.5}strong.metric{font:44px Georgia,serif;display:block}small{color:#526861}td,th{text-align:left;padding:6px;border-bottom:1px solid #d5dfd8}table{width:100%;font-size:.91rem}.scroll{overflow-x:auto}footer{margin:16px 0;color:#47605a}@media(max-width:700px){article{display:block}main{padding:18px}section,aside{padding:15px}}@media print{button,select,label{display:none}article{display:block}section,aside{break-inside:avoid}}
+</style>
+<main><header><small>BATTERY MAGNETOMETRY / SYNTHETIC EXPERIMENT</small><h1>Ghost Current</h1><p>Two cells draw the same 1 A. Can you tell which one redirected current by scanning the magnetic field above it?</p></header>
+<article><section><h2>Field difference</h2><p>Measured difference • dots &nbsp; / &nbsp; fitted current model • line</p><svg id="plot" role="img" aria-label="Measured magnetic-field differences and fitted curve across the cell" viewBox="0 0 640 295"></svg></section>
+<aside><h2>Scan bench</h2><label for="mode">Experiment</label><select id="mode"><option>Blind sample</option><option>Zero-current-diversion control</option><option>Weak signal</option><option>Sensor height error</option></select><label for="noise">Field noise per reading</label><select id="noise"><option value="2">2 µT</option><option value="8">8 µT</option><option value="20">20 µT</option></select><p><button class="primary" id="newScan">New scan</button><button id="reveal">Reveal answer</button></p><small id="seed"></small></aside></article>
+<section aria-live="polite"><h2>Estimated diverted current</h2><strong class="metric" id="estimate"></strong><p id="interval"></p><p id="truth"></p><button id="export">Export scan CSV</button><button id="print">Print report</button></section>
+<section><h2>How reliable is the fit?</h2><p>Replay 100 seeded scans per condition. Coverage counts how often a nominal 95% interval contains the true fraction. Height error deliberately breaks a model assumption.</p><button id="run">Run 400 scans</button><div id="results" class="scroll" aria-live="polite"></div></section><footer>Research simulation · Two fixed current paths, known total current, ideal axial magnetometer. Results describe this model.</footer></main>
+<script id="engine">
+function randomSource(seed) {
+  let state = seed >>> 0;
+  return () => ((state = (Math.imul(1664525, state) + 1013904223) >>> 0) + 0.5) / 4294967296;
+}
+function unitField(x, wire, height) {
+  const dx = x - wire;
+  return -200 * dx / (dx * dx + height * height);
+}
+function simulate(seed, mode, noise) {
+  const random = randomSource(seed);
+  const fraction = [0.12 + 0.46 * random(), 0, 0.025, 0.25][mode];
+  const actualHeight = mode === 3 ? 3.5 : 2;
+  const points = Array.from({length: 61}, (_, i) => {
+    const x = -12 + 0.4 * i;
+    const response = unitField(x, 3, actualHeight) - unitField(x, -3, actualHeight);
+    const gaussian = Math.sqrt(-2 * Math.log(random())) * Math.cos(2 * Math.PI * random());
+    return {x, y: fraction * response + noise * gaussian};
+  });
+  return {seed, fraction, points, noise, actualHeight};
+}
+function fit(points, noise) {
+  let numerator = 0, denominator = 0;
+  const template = points.map(({x}) => unitField(x, 3, 2) - unitField(x, -3, 2));
+  points.forEach(({y}, i) => {
+    numerator += template[i] * y;
+    denominator += template[i] ** 2;
+  });
+  const fraction = numerator / denominator;
+  return {fraction, margin: 1.96 * noise / Math.sqrt(denominator), predicted: template.map(t => fraction * t)};
+}
+function benchmark() {
+  return [0, 1, 2, 3].map(mode => {
+    let error = 0, covered = 0, detected = 0;
+    for (let i = 0; i < 100; i++) {
+      const sample = simulate(900001 + i * 7919, mode, 8);
+      const result = fit(sample.points, sample.noise);
+      const difference = Math.abs(result.fraction - sample.fraction);
+      error += difference;
+      covered += Number(difference <= result.margin);
+      detected += Number(result.fraction - result.margin > 0);
+    }
+    return {mode, meanErrorPP: error, covered, detected};
+  });
+}
+</script>
+<script>
+const $ = id => document.getElementById(id);
+const percent = f => (100 * f).toFixed(1) + '%';
+let sample, result, seed = 41017;
+function redraw() {
+  sample = simulate(seed, $('mode').selectedIndex, Number($('noise').value));
+  result = fit(sample.points, sample.noise);
+  $('seed').textContent = 'Scan seed ' + seed + ' · 61 readings · fit height 2 mm';
+  $('estimate').textContent = percent(result.fraction);
+  $('interval').textContent = '95% model interval: ' + percent(result.fraction-result.margin) + ' to ' + percent(result.fraction+result.margin) + '. ' + (result.fraction-result.margin>0?'Positive diversion resolved.':'Scan does not resolve positive diversion.');
+  $('truth').textContent = ''; $('reveal').disabled = false;
+  const ymax = Math.max(10,10*Math.ceil(Math.max(...sample.points.map(p=>Math.abs(p.y)),...result.predicted.map(Math.abs))/10));
+  const X=x=>60+(x+12)*23, Y=y=>130-y/ymax*95;
+  let svg='<g fill="#b4d0c2" font-family="system-ui" font-size="15"><text x="5" y="18">ΔB (µT)</text>';
+  for(const y of [-ymax,0,ymax]) svg+='<path stroke="#53736a" d="M60 '+Y(y)+'h552"/><text text-anchor="end" x="53" y="'+(Y(y)+5)+'">'+y+'</text>';
+  for(const x of [-12,-6,0,6,12]) svg+='<text x="'+X(x)+'" y="252" text-anchor="middle">'+x+'</text>';
+  svg+='<text x="335" y="282" text-anchor="middle">Scan position (mm)</text></g>';
+  svg+='<polyline fill="none" stroke="#ffc67a" stroke-width="3" points="'+sample.points.map((p,i)=>X(p.x)+','+Y(result.predicted[i])).join(' ')+'"/>';
+  svg+=sample.points.map(p=>'<circle fill="#96f2d4" r="3" cx="'+X(p.x)+'" cy="'+Y(p.y)+'"/>').join('');
+  $('plot').innerHTML=svg;
+}
+$('newScan').onclick=()=>{seed=crypto.getRandomValues(new Uint32Array(1))[0]; redraw()};
+$('mode').onchange=$('noise').onchange=redraw;
+$('reveal').onclick=()=>{$('truth').textContent='Hidden diversion: '+percent(sample.fraction)+'. Absolute error: '+(100*Math.abs(sample.fraction-result.fraction)).toFixed(2)+' percentage points. Actual sensor height: '+sample.actualHeight+' mm.';$('reveal').disabled=true};
+$('export').onclick=()=>{
+  const rows=['seed,x_mm,difference_uT,fit_uT,noise_sd_uT',...sample.points.map((p,i)=>[seed,p.x,p.y,result.predicted[i],sample.noise].join(','))];
+  const url=URL.createObjectURL(new Blob([rows.join('\n')],{type:'text/csv'}));
+  const a=document.createElement('a');a.href=url;a.download='ghost-current-'+seed+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+};
+$('print').onclick=()=>window.print();
+$('run').onclick=()=>{
+  const rows=benchmark().map(b=>'<tr><td>'+['Blind','Zero control','Weak signal','Height error'][b.mode]+'</td><td>'+b.meanErrorPP.toFixed(2)+'</td><td>'+b.covered+'/100</td><td>'+b.detected+'/100</td></tr>');
+  $('results').innerHTML='<p>8 µT noise · 100 trials per row</p><table><tr><th>Case</th><th>Mean error (pp)</th><th>Coverage</th><th>Positive calls</th></tr>'+rows.join('')+'</table>';
+};
+redraw();
+</script></html>
